@@ -2,7 +2,7 @@
 
 /* ================= sabitler ================= */
 const KEY = 'butce.v1';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 const AREAS = {
   cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'ör. Köfteci Yusuf' },
@@ -29,10 +29,12 @@ function defaultState() {
       income: ['Maaş', DEVIR, 'Kredi', 'Diğer gelir'],
       debt: ['EKO', 'EKO SNL', 'QNB', 'ZİRAAT', 'ENPARA', 'FIBABANK', 'KUVEYTTÜRK', 'GARANTİ', 'AKBANK'],
     },
+    // Her kayıtta ayrıca: u = son değişiklik (ms), s = tabloyla eşit mi, deleted = silindi (eşitleme için iz)
     entries: [],       // {id, area, date:'YYYY-MM-DD', cat, note, amount}
     installments: [],  // {id, bank, name, monthly, count, start:'YYYY-MM'}
     notes: {},         // dönem anahtarı -> metin
     lastBackup: null,
+    sync: null,        // {url, token, last, error} — Google E-Tablolar bağlantısı (yedeğe yazılmaz)
   };
 }
 
@@ -44,16 +46,30 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (!raw) return d;
     const s = JSON.parse(raw);
-    return {
+    const st = {
       ...d, ...s,
       settings: { ...d.settings, ...(s.settings || {}) },
       categories: { ...d.categories, ...(s.categories || {}) },
       notes: s.notes || {},
     };
+    for (const r of [...st.entries, ...st.installments]) {
+      if (r.u == null) r.u = 1;       // eski kayıt: tablodaki daha yeni sürüm kazansın
+      if (r.s == null) r.s = false;   // henüz tabloya gönderilmedi
+    }
+    return st;
   } catch (e) { return d; }
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+function persist() { localStorage.setItem(KEY, JSON.stringify(S)); }
+function save() { persist(); if (syncOn() && hasDirty()) scheduleSync(); }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const live = list => list.filter(x => !x.deleted);
+const syncOn = () => !!(S.sync && S.sync.url && S.sync.token);
+const hasDirty = () => S.entries.some(x => !x.s) || S.installments.some(x => !x.s);
+function touch(rec) { rec.u = Date.now(); rec.s = false; return rec; }
+function removeRec(listName, rec) {
+  if (syncOn() || rec.s) { rec.deleted = true; touch(rec); }   // tabloya da silindiğini bildir
+  else S[listName] = S[listName].filter(x => x !== rec);
+}
 
 /* ================= yardımcılar ================= */
 const pad = n => String(n).padStart(2, '0');
@@ -100,7 +116,7 @@ function periodInfo(key) {
   const m = Number(key.slice(5));
   return { key, start, end: dstr(endD), nextPay, label: `${MONTH_ABBR[m - 1]}-${MONTH_ABBR[m % 12]}` };
 }
-const entriesOf = key => S.entries.filter(e => periodOf(e.date) === key);
+const entriesOf = key => S.entries.filter(e => !e.deleted && periodOf(e.date) === key);
 
 /* ================= hesaplar (Excel ARALK-OCK sayfasıyla aynı) ================= */
 function summary(key, today = todayStr()) {
@@ -158,7 +174,10 @@ function viewOzet() {
   const s = summary(UI.period);
   let h = '';
 
-  if (S.entries.length && daysSinceBackup() > 14) {
+  if (syncOn() && S.sync.error) {
+    h += `<div class="card small neg">E-Tablolar eşitlemesi başarısız: ${esc(S.sync.error)}
+      <button class="link" data-act="sync-now">Tekrar dene</button></div>`;
+  } else if (!syncOn() && S.entries.length && daysSinceBackup() > 14) {
     h += `<div class="card small">Son yedek: ${S.lastBackup ? fmtDY(S.lastBackup) : 'hiç alınmadı'}.
       <button class="link" data-act="goto-backup">Yedek al</button></div>`;
   }
@@ -223,6 +242,7 @@ function viewOzet() {
 
   h += `<div class="card"><h3>Dönem notu</h3>
     <textarea id="periodNote" placeholder="ör. Arge hediye karta 205 ₺ yüklendi">${esc(S.notes[UI.period] || '')}</textarea></div>`;
+  if (syncOn()) h += `<div class="small muted" style="text-align:center">${syncStatusText()}</div>`;
   return h;
 }
 
@@ -264,7 +284,7 @@ function installmentPayments(inst) {
   return out;
 }
 function viewBorclar() {
-  const all = S.installments.flatMap(installmentPayments);
+  const all = live(S.installments).flatMap(installmentPayments);
   const thisYm = todayStr().slice(0, 7);
   const yearTotal = all.filter(p => p.ym.startsWith(UI.year + '-')).reduce((x, p) => x + p.amount, 0);
   const remaining = all.filter(p => p.ym >= thisYm).reduce((x, p) => x + p.amount, 0);
@@ -274,7 +294,7 @@ function viewBorclar() {
     <div class="card stat"><div class="label">Bu aydan itibaren kalan</div><div class="val num">${money(remaining)}</div></div>
   </div>`;
 
-  if (!S.installments.length) {
+  if (!live(S.installments).length) {
     return h + `<div class="empty">Henüz taksitli borç yok.<br>+ ile ekle: banka, aylık tutar, taksit sayısı, ilk taksit ayı.</div>`;
   }
 
@@ -329,6 +349,22 @@ function viewAyarlar() {
     </div>
   </div>
 
+  <div class="card" id="syncCard"><h3>Google E-Tablolar</h3>
+    ${syncOn() ? `
+      <div class="small ${S.sync.error ? 'neg' : 'muted'}">${syncStatusText()}</div>
+      <button class="btn" data-act="sync-now">Şimdi eşitle</button>
+      <button class="btn danger" data-act="sync-off">Bağlantıyı kaldır</button>
+    ` : `
+      <div class="small muted">Kalemler Google E-Tablolar dosyandaki "Uygulama_Veri" sayfasıyla iki yönlü eşitlenir.
+        Adresi ve anahtarı tablodaki Bütçe betiği verir.</div>
+      <div class="field" style="margin-top:10px"><label>Web uygulaması adresi</label>
+        <input id="syncUrl" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://script.google.com/macros/s/.../exec"></div>
+      <div class="field"><label>Anahtar</label>
+        <input id="syncToken" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+      <button class="btn" data-act="sync-connect">Bağlan ve eşitle</button>
+    `}
+  </div>
+
   <div class="card" id="backupCard"><h3>Yedek</h3>
     <div class="small muted">Veriler yalnızca bu telefonda duruyor. Düzenli yedek al ve Dosyalar'a / iCloud'a kaydet.
       Son yedek: ${S.lastBackup ? fmtDY(S.lastBackup) : 'hiç alınmadı'}.</div>
@@ -339,7 +375,7 @@ function viewAyarlar() {
   </div>
 
   <div class="card"><h3>Veri</h3>
-    <div class="small muted">${S.entries.length} kalem · ${S.installments.length} taksitli borç · sürüm ${VERSION}</div>
+    <div class="small muted">${live(S.entries).length} kalem · ${live(S.installments).length} taksitli borç · sürüm ${VERSION}</div>
     <button class="btn danger" data-act="wipe">Tüm verileri sil</button>
   </div>`;
 }
@@ -365,13 +401,13 @@ function bindView() {
   const pd = $('#setPayday');
   if (pd) pd.onchange = () => {
     const n = Math.round(Number(pd.value));
-    if (n >= 1 && n <= 28) { S.settings.payday = n; save(); UI.period = periodOf(todayStr()); toast('Maaş günü kaydedildi'); }
+    if (n >= 1 && n <= 28) { S.settings.payday = n; save(); if (syncOn()) scheduleSync(); UI.period = periodOf(todayStr()); toast('Maaş günü kaydedildi'); }
     else { pd.value = S.settings.payday; toast('1 ile 28 arasında olmalı'); }
   };
   const lim = $('#setLimit');
   if (lim) lim.onchange = () => {
     const n = parseAmount(lim.value);
-    if (n >= 0) { S.settings.dailyLimit = n; save(); lim.value = nf.format(n); toast('Günlük limit kaydedildi'); }
+    if (n >= 0) { S.settings.dailyLimit = n; save(); if (syncOn()) scheduleSync(); lim.value = nf.format(n); toast('Günlük limit kaydedildi'); }
     else lim.value = nf.format(S.settings.dailyLimit);
   };
   const rf = $('#restoreFile');
@@ -383,7 +419,7 @@ const actions = {
   devir() {
     const prevKey = ymAdd(UI.period, -1);
     const k = r2(summary(prevKey, '9999-12-31').kalan);
-    S.entries.push({ id: uid(), area: 'income', date: periodInfo(UI.period).start, cat: DEVIR, note: periodInfo(prevKey).label, amount: k });
+    S.entries.push(touch({ id: uid(), area: 'income', date: periodInfo(UI.period).start, cat: DEVIR, note: periodInfo(prevKey).label, amount: k }));
     save(); render(); toast('Devir eklendi');
   },
   'copy-bills'() {
@@ -393,7 +429,7 @@ const actions = {
       const y = d.getMonth() === 11 ? d.getFullYear() + 1 : d.getFullYear();
       const m = (d.getMonth() + 1) % 12 + 1;
       const nd = `${y}-${pad(m)}-${pad(Math.min(d.getDate(), daysInMonth(y, m)))}`;
-      S.entries.push({ id: uid(), area: 'bill', date: nd, cat: e.cat, note: e.note, amount: e.amount });
+      S.entries.push(touch({ id: uid(), area: 'bill', date: nd, cat: e.cat, note: e.note, amount: e.amount }));
     });
     save(); render(); toast('Faturalar kopyalandı, tutarları güncellemeyi unutma');
   },
@@ -404,14 +440,30 @@ const actions = {
     S.categories[catArea].push(n); save(); render();
   },
   backup() {
-    S.lastBackup = todayStr(); save();
-    shareOrDownload(`butce-yedek-${todayStr()}.json`, JSON.stringify(S, null, 1), 'application/json');
+    S.lastBackup = todayStr(); persist();
+    const { sync, ...data } = S;   // bağlantı anahtarı yedeğe yazılmaz
+    shareOrDownload(`butce-yedek-${todayStr()}.json`, JSON.stringify(data, null, 1), 'application/json');
     render();
+  },
+  async 'sync-connect'() {
+    const url = $('#syncUrl').value.trim(), token = $('#syncToken').value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) return toast('Adres https://script.google.com/... ile başlamalı');
+    if (!token) return toast('Anahtarı gir');
+    S.sync = { url, token, last: null, error: null };
+    persist(); render();
+    await sync(true);
+  },
+  'sync-now'() { sync(true); },
+  'sync-off'() {
+    if (!confirm('E-Tablolar bağlantısı kaldırılsın mı? Telefondaki ve tablodaki veriler silinmez.')) return;
+    S.sync = null;
+    S.entries.forEach(r => r.s = false); S.installments.forEach(r => r.s = false); // yeniden bağlanınca hepsi gönderilsin
+    persist(); render();
   },
   restore() { $('#restoreFile').click(); },
   csv() {
     const rows = [['Dönem', 'Alan', 'Tarih', 'Kategori', 'Açıklama', 'Tutar']];
-    [...S.entries].sort((a, b) => a.date.localeCompare(b.date)).forEach(e => rows.push([
+    live(S.entries).sort((a, b) => a.date.localeCompare(b.date)).forEach(e => rows.push([
       periodInfo(periodOf(e.date)).label, AREAS[e.area].name, e.date.split('-').reverse().join('.'),
       e.cat, e.note || '', String(e.amount).replace('.', ','),
     ]));
@@ -419,9 +471,10 @@ const actions = {
     shareOrDownload(`butce-${todayStr()}.csv`, csv, 'text/csv');
   },
   wipe() {
-    if (!confirm('Tüm kalemler, borçlar ve ayarlar silinecek. Geri alınamaz. Emin misin?')) return;
+    const extra = syncOn() ? ' (E-Tablolar bağlantısı da kaldırılır; tablodaki veriler silinmez)' : '';
+    if (!confirm(`Bu telefondaki tüm kalemler, borçlar ve ayarlar silinecek${extra}. Geri alınamaz. Emin misin?`)) return;
     if (!confirm('Son kez soruyorum: her şey silinsin mi?')) return;
-    S = defaultState(); save(); render(); toast('Veriler silindi');
+    S = defaultState(); persist(); render(); toast('Veriler silindi');
   },
 };
 
@@ -434,8 +487,8 @@ function renameCat(i) {
   const n = (prompt('Yeni ad', old) || '').trim();
   if (!n || n === old) return;
   l[i] = n;
-  if (catArea === 'debt') S.installments.forEach(x => { if (x.bank === old) x.bank = n; });
-  else S.entries.forEach(e => { if (e.area === catArea && e.cat === old) e.cat = n; });
+  if (catArea === 'debt') live(S.installments).forEach(x => { if (x.bank === old) touch(x).bank = n; });
+  else live(S.entries).forEach(e => { if (e.area === catArea && e.cat === old) touch(e).cat = n; });
   save(); render(); toast('Eski kalemler de güncellendi');
 }
 function deleteCat(i) {
@@ -462,8 +515,13 @@ function restoreFrom(file) {
     try {
       const s = JSON.parse(r.result);
       if (!Array.isArray(s.entries) || !s.categories) throw new Error('biçim');
-      if (!confirm(`Yedekte ${s.entries.length} kalem var. Şu anki verilerin yerine geçsin mi?`)) return;
-      localStorage.setItem(KEY, JSON.stringify(s)); S = load(); render(); toast('Yedek geri yüklendi');
+      const n = s.entries.filter(x => !x.deleted).length;
+      const extra = syncOn() ? ' Kalemler E-Tablolar\'a da gönderilecek.' : '';
+      if (!confirm(`Yedekte ${n} kalem var. Şu anki verilerin yerine geçsin mi?${extra}`)) return;
+      const keepSync = S.sync;
+      [...s.entries, ...(s.installments || [])].forEach(r => { r.s = false; if (r.u == null) r.u = 1; });
+      localStorage.setItem(KEY, JSON.stringify({ ...s, sync: keepSync }));
+      S = load(); save(); render(); toast('Yedek geri yüklendi');
     } catch (e) { alert('Bu dosya geçerli bir yedek değil.'); }
   };
   r.readAsText(file);
@@ -537,7 +595,7 @@ function openEntry(entry, presetArea) {
     if (!cat.value || cat.value === '__new') return toast('Kategori seç');
     if (!date.value) return toast('Tarih seç');
     const data = { area, date: date.value, cat: cat.value, note: $('#fNote').value.trim(), amount };
-    if (isNew) S.entries.push({ id: uid(), ...data }); else Object.assign(entry, data);
+    if (isNew) S.entries.push(touch({ id: uid(), ...data })); else touch(Object.assign(entry, data));
     save(); closeSheet();
     const pk = periodOf(data.date);
     if (pk !== UI.period) toast(`${periodInfo(pk).label} dönemine kaydedildi`); else toast('Kaydedildi');
@@ -545,7 +603,7 @@ function openEntry(entry, presetArea) {
   };
   if (!isNew) $('#delBtn').onclick = () => {
     if (!confirm('Bu kalem silinsin mi?')) return;
-    S.entries = S.entries.filter(x => x !== entry); save(); closeSheet(); render(); toast('Silindi');
+    removeRec('entries', entry); save(); closeSheet(); render(); toast('Silindi');
   };
 }
 
@@ -583,12 +641,12 @@ function openInstallment(inst) {
     if (!/^\d{4}-\d{2}$/.test(start)) return toast('İlk taksit ayını seç');
     if (!bank.value || bank.value === '__new') return toast('Banka seç');
     const data = { bank: bank.value, name, monthly, count, start };
-    if (isNew) S.installments.push({ id: uid(), ...data }); else Object.assign(inst, data);
+    if (isNew) S.installments.push(touch({ id: uid(), ...data })); else touch(Object.assign(inst, data));
     save(); closeSheet(); render(); toast('Kaydedildi');
   };
   if (!isNew) $('#delBtn').onclick = () => {
     if (!confirm('Bu borç ve tüm taksitleri silinsin mi?')) return;
-    S.installments = S.installments.filter(x => x !== inst); save(); closeSheet(); render(); toast('Silindi');
+    removeRec('installments', inst); save(); closeSheet(); render(); toast('Silindi');
   };
 }
 
@@ -600,6 +658,89 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 2200);
 }
 
+/* ================= Google E-Tablolar eşitleme ================= */
+// Kurallar: telefonda değişen kayıtlar (s=false) gönderilir; tablo her kayıt için en yeni
+// sürümü (u) tutar ve tüm tabloyu geri döner. Tablodan elle silinen satır telefondan da kalkar.
+let syncing = false, syncAgain = false, syncTimer = null;
+
+function scheduleSync(ms = 1500) { clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(false), ms); }
+
+function syncStatusText() {
+  if (!syncOn()) return '';
+  if (syncing) return 'Eşitleniyor…';
+  if (S.sync.error) return 'Hata: ' + S.sync.error;
+  if (!S.sync.last) return 'Henüz eşitlenmedi';
+  const d = new Date(S.sync.last);
+  const day = dstr(d) === todayStr() ? 'bugün' : fmtD(dstr(d));
+  return `E-Tablolar ile eşit · ${day} ${pad(d.getHours())}:${pad(d.getMinutes())}` + (hasDirty() ? ' · gönderilmeyi bekleyen var' : '');
+}
+
+const strip = ({ s, ...r }) => r;
+
+function mergeList(local, server) {
+  const byId = new Map(local.map(r => [r.id, r]));
+  const seen = new Set();
+  const out = [];
+  for (const sr of server) {
+    seen.add(sr.id);
+    const lr = byId.get(sr.id);
+    if (lr && !lr.s && (lr.u || 0) > (sr.u || 0)) { out.push(lr); continue; } // istek sürerken değişti
+    if (sr.deleted) continue;
+    out.push({ ...sr, s: true });
+  }
+  for (const lr of local) if (!seen.has(lr.id) && !lr.s) out.push(lr);    // henüz tabloda yok
+  return out;
+}
+
+function addMissingCats() {
+  for (const e of live(S.entries)) if (e.cat && !S.categories[e.area]?.includes(e.cat)) S.categories[e.area].push(e.cat);
+  for (const x of live(S.installments)) if (x.bank && !S.categories.debt.includes(x.bank)) S.categories.debt.push(x.bank);
+}
+
+async function sync(manual) {
+  if (!syncOn()) { if (manual) toast('Önce E-Tablolar bağlantısını kur'); return; }
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; clearTimeout(syncTimer);
+  refreshSyncText();
+  const cfg = S.sync;
+  try {
+    const res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // ön kontrol (CORS preflight) olmasın
+      body: JSON.stringify({
+        token: cfg.token,
+        entries: S.entries.filter(x => !x.s).map(strip),
+        installments: S.installments.filter(x => !x.s).map(strip),
+        settings: { payday: S.settings.payday, dailyLimit: S.settings.dailyLimit },
+      }),
+    });
+    let data;
+    try { data = await res.json(); } catch (e) { throw new Error('Betik yanıtı okunamadı (adres doğru mu, erişim "Herkes" mi?)'); }
+    if (!data.ok) throw new Error(data.error === 'anahtar' ? 'Anahtar yanlış' : data.error || 'bilinmeyen hata');
+    if (S.sync !== cfg) return; // bu arada bağlantı kaldırıldı
+    const syncedBefore = S.entries.filter(x => x.s).length;
+    if (!data.entries.length && syncedBefore > 5) throw new Error('Tablo boş göründü; telefondaki veriler korunuyor');
+    S.entries = mergeList(S.entries, data.entries);
+    S.installments = mergeList(S.installments, data.installments);
+    addMissingCats();
+    S.sync.last = Date.now(); S.sync.error = null;
+    persist();
+    if (manual) toast('Eşitlendi');
+  } catch (err) {
+    if (S.sync === cfg) {
+      S.sync.error = err.name === 'TypeError' ? 'Bağlantı kurulamadı (internet?)' : String(err.message || err);
+      persist();
+    }
+    if (manual) toast('Eşitleme hatası: ' + (S.sync?.error || err));
+  } finally {
+    syncing = false;
+    const busy = document.activeElement && document.activeElement.closest('#view') && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+    if (!$('#sheet').classList.contains('open') && !busy) render(); else refreshSyncText();
+    if (syncAgain || (syncOn() && !S.sync.error && hasDirty())) { syncAgain = false; scheduleSync(500); }
+  }
+}
+function refreshSyncText() { const el = document.querySelector('#syncCard .small'); if (el && syncOn()) el.textContent = syncStatusText(); }
+
 /* ================= genel bağlantılar ================= */
 document.querySelector('.tabbar').onclick = e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
@@ -609,8 +750,14 @@ $('#prevPeriod').onclick = () => { if (UI.tab === 'borclar') UI.year--; else UI.
 $('#nextPeriod').onclick = () => { if (UI.tab === 'borclar') UI.year++; else UI.period = ymAdd(UI.period, 1); render(); };
 $('#fab').onclick = () => UI.tab === 'borclar' ? openInstallment() : openEntry();
 
-// uygulama arka plandan dönünce tarih değişmiş olabilir
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+// uygulama arka plandan dönünce tarih değişmiş olabilir; tabloda da değişiklik olabilir
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!$('#sheet').classList.contains('open')) render();
+  if (syncOn()) sync(false);
+});
+window.addEventListener('online', () => { if (syncOn()) sync(false); });
+if (syncOn()) setTimeout(() => sync(false), 300);
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
