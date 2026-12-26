@@ -2,7 +2,7 @@
 
 /* ================= sabitler ================= */
 const KEY = 'butce.v1';
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 const AREAS = {
   cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'ör. Köfteci Yusuf' },
@@ -240,8 +240,6 @@ function viewOzet() {
   }
   if (actions) h += `<div class="card"><h3>Dönem başı</h3>${actions}</div>`;
 
-  h += `<div class="card"><h3>Dönem notu</h3>
-    <textarea id="periodNote" placeholder="ör. Arge hediye karta 205 ₺ yüklendi">${esc(S.notes[UI.period] || '')}</textarea></div>`;
   if (syncOn()) h += `<div class="small muted" style="text-align:center">${syncStatusText()}</div>`;
   return h;
 }
@@ -271,7 +269,7 @@ function viewKalemler() {
     h += `<button class="item ${isLast ? 'last' : ''} ${pending ? 'pending' : ''}" data-edit="${e.id}">
       <span class="dot" style="background:${AREAS[e.area].color}"></span>
       <span class="t"><div class="t1">${esc(e.cat)}${e.note ? ' · ' + esc(e.note) : ''}</div>
-      <div class="t2">${AREAS[e.area].short}${pending ? '<span class="badge">bekliyor</span>' : ''}</div></span>
+      <div class="t2">${AREAS[e.area].short}${pending ? '<span class="badge">bekliyor</span>' : ''}${e.id.startsWith('p-') ? '<span class="badge">taksit</span>' : ''}</div></span>
       <span class="amt ${sign}">${e.area === 'income' ? '+' : ''}${money(e.amount)}</span></button>`;
   });
   return h + '</div>';
@@ -293,6 +291,35 @@ function setPaid(inst, ym, on) {
   if (on) set.add(ym); else set.delete(ym);
   inst.paid = [...set].sort();
   touch(inst);
+  return syncPayEntry(inst, ym, on);
+}
+
+/* Ödendi işareti ↔ Kalemler'de Kredi Kartı ödemesi. Kimlik sabit: p-<taksit>-<ay>,
+   böylece işaret kalkınca aynı kalem silinir, tekrar konunca geri gelir (tabloyla da eşitlenir). */
+const payEntryId = (inst, ym) => `p-${inst.id}-${ym}`;
+const catKey = s => String(s).toLocaleLowerCase('tr').replace(/\s+/g, '');
+function cardCategory(bank) {
+  const found = S.categories.card.find(c => catKey(c) === catKey(bank));
+  if (found) return found;
+  S.categories.card.push(bank);
+  return bank;
+}
+function syncPayEntry(inst, ym, on) {
+  const id = payEntryId(inst, ym);
+  const ex = S.entries.find(e => e.id === id);
+  if (!on) { if (ex && !ex.deleted) removeRec('entries', ex); return null; }
+  const p = installmentPayments(inst).find(x => x.ym === ym);
+  const thisYm = todayStr().slice(0, 7);
+  const rec = {
+    area: 'card', cat: cardCategory(inst.bank),
+    note: inst.count > 1 ? `${inst.name} ${p ? p.no : ''}/${inst.count}` : inst.name,
+    amount: inst.monthly,
+    date: ym >= thisYm ? todayStr() : payDate(ym), // geçmiş ay işaretlenirse o ayın dönemine yazılır
+  };
+  if (ex) { Object.assign(ex, rec); delete ex.deleted; touch(ex); return ex; }
+  const e = touch({ id, ...rec });
+  S.entries.push(e);
+  return e;
 }
 function viewBorclar() {
   const all = live(S.installments).flatMap(installmentPayments);
@@ -307,7 +334,7 @@ function viewBorclar() {
     <div class="card stat"><div class="label">${UI.year} toplam</div><div class="val num">${money(sumAmt(year))}</div></div>
     <div class="card stat"><div class="label">${UI.year} ödenen</div><div class="val num pos">${money(sumAmt(year.filter(p => p.paid)))}</div></div>
   </div>
-  <div class="small muted" style="margin:-4px 4px 10px">Taksitin solundaki daireye dokun: ödendi olarak işaretlenir ve kalan borçtan düşer.</div>`;
+  <div class="small muted" style="margin:-4px 4px 10px">Taksitin solundaki daireye dokun: ödendi olarak işaretlenir, kalan borçtan düşer ve Kalemler'e o banka adıyla Kredi Kartı ödemesi eklenir. İşaret kaldırılınca o kalem de silinir.</div>`;
 
   if (!live(S.installments).length) {
     return h + `<div class="empty">Henüz taksitli borç yok.<br>+ ile ekle: banka, aylık tutar, taksit sayısı, ilk taksit ayı.</div>`;
@@ -414,14 +441,20 @@ function bindView() {
     else if (d.edit) openEntry(S.entries.find(x => x.id === d.edit));
     else if (d.pay || d.payall) {
       UI.openMonths = [...v.querySelectorAll('details.month[open]')].map(x => x.dataset.ym);
+      const made = [];
+      let removed = 0;
+      const flip = (inst, ym, on) => { const e = setPaid(inst, ym, on); if (e) made.push(e); else removed++; };
       if (d.pay) {
         const inst = S.installments.find(x => x.id === d.pay);
-        setPaid(inst, d.ym, !(inst.paid || []).includes(d.ym));
+        flip(inst, d.ym, !(inst.paid || []).includes(d.ym));
       } else {
         live(S.installments).flatMap(installmentPayments).filter(p => p.ym === d.payall)
-          .forEach(p => { if (p.paid !== !!d.on) setPaid(p.inst, p.ym, !!d.on); });
+          .forEach(p => { if (p.paid !== !!d.on) flip(p.inst, p.ym, !!d.on); });
       }
       save(); render();
+      if (made.length === 1) toast(`Kredi Kartı · ${made[0].cat}: ${money(made[0].amount)} → ${periodInfo(periodOf(made[0].date)).label}`);
+      else if (made.length) toast(`${made.length} Kredi Kartı kalemi eklendi (${money(sumAmt(made))})`);
+      else if (removed) toast(removed === 1 ? 'Kredi Kartı kalemi kaldırıldı' : `${removed} Kredi Kartı kalemi kaldırıldı`);
     }
     else if (d.inst) openInstallment(S.installments.find(x => x.id === d.inst));
     else if (d.catarea) { catArea = d.catarea; render(); }
@@ -430,8 +463,6 @@ function bindView() {
     else if (d.catDel) deleteCat(+d.catDel);
     else if (d.act) actions[d.act]?.();
   };
-  const note = $('#periodNote');
-  if (note) note.oninput = () => { S.notes[UI.period] = note.value; if (!note.value) delete S.notes[UI.period]; save(); };
   const pd = $('#setPayday');
   if (pd) pd.onchange = () => {
     const n = Math.round(Number(pd.value));
