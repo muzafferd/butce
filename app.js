@@ -2,7 +2,7 @@
 
 /* ================= sabitler ================= */
 const KEY = 'butce.v1';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 const AREAS = {
   cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'ör. Köfteci Yusuf' },
@@ -31,7 +31,7 @@ function defaultState() {
     },
     // Her kayıtta ayrıca: u = son değişiklik (ms), s = tabloyla eşit mi, deleted = silindi (eşitleme için iz)
     entries: [],       // {id, area, date:'YYYY-MM-DD', cat, note, amount}
-    installments: [],  // {id, bank, name, monthly, count, start:'YYYY-MM'}
+    installments: [],  // {id, bank, name, monthly, count, start:'YYYY-MM', paid:['YYYY-MM',...]}
     notes: {},         // dönem anahtarı -> metin
     lastBackup: null,
     sync: null,        // {url, token, last, error} — Google E-Tablolar bağlantısı (yedeğe yazılmaz)
@@ -280,19 +280,34 @@ function viewKalemler() {
 /* ---------------- Borçlar (taksit planı) ---------------- */
 function installmentPayments(inst) {
   const out = [];
-  for (let i = 0; i < inst.count; i++) out.push({ ym: ymAdd(inst.start, i), no: i + 1, amount: inst.monthly, inst });
+  const paid = inst.paid || [];
+  for (let i = 0; i < inst.count; i++) {
+    const ym = ymAdd(inst.start, i);
+    out.push({ ym, no: i + 1, amount: inst.monthly, inst, paid: paid.includes(ym) });
+  }
   return out;
+}
+const sumAmt = ps => ps.reduce((x, p) => x + p.amount, 0);
+function setPaid(inst, ym, on) {
+  const set = new Set(inst.paid || []);
+  if (on) set.add(ym); else set.delete(ym);
+  inst.paid = [...set].sort();
+  touch(inst);
 }
 function viewBorclar() {
   const all = live(S.installments).flatMap(installmentPayments);
   const thisYm = todayStr().slice(0, 7);
-  const yearTotal = all.filter(p => p.ym.startsWith(UI.year + '-')).reduce((x, p) => x + p.amount, 0);
-  const remaining = all.filter(p => p.ym >= thisYm).reduce((x, p) => x + p.amount, 0);
+  const year = all.filter(p => p.ym.startsWith(UI.year + '-'));
+  const unpaidAll = all.filter(p => !p.paid);
+  const thisMonth = all.filter(p => p.ym === thisYm && !p.paid);
 
   let h = `<div class="grid2">
-    <div class="card stat"><div class="label">${UI.year} toplam</div><div class="val num">${money(yearTotal)}</div></div>
-    <div class="card stat"><div class="label">Bu aydan itibaren kalan</div><div class="val num">${money(remaining)}</div></div>
-  </div>`;
+    <div class="card stat"><div class="label">Kalan borç (ödenmemiş)</div><div class="val num neg">${money(sumAmt(unpaidAll))}</div></div>
+    <div class="card stat"><div class="label">Bu ay ödenecek</div><div class="val num">${money(sumAmt(thisMonth))}</div></div>
+    <div class="card stat"><div class="label">${UI.year} toplam</div><div class="val num">${money(sumAmt(year))}</div></div>
+    <div class="card stat"><div class="label">${UI.year} ödenen</div><div class="val num pos">${money(sumAmt(year.filter(p => p.paid)))}</div></div>
+  </div>
+  <div class="small muted" style="margin:-4px 4px 10px">Taksitin solundaki daireye dokun: ödendi olarak işaretlenir ve kalan borçtan düşer.</div>`;
 
   if (!live(S.installments).length) {
     return h + `<div class="empty">Henüz taksitli borç yok.<br>+ ile ekle: banka, aylık tutar, taksit sayısı, ilk taksit ayı.</div>`;
@@ -301,10 +316,15 @@ function viewBorclar() {
   for (let m = 1; m <= 12; m++) {
     const ym = `${UI.year}-${pad(m)}`;
     const pays = all.filter(p => p.ym === ym);
-    const tot = pays.reduce((x, p) => x + p.amount, 0);
+    const tot = sumAmt(pays), unpaid = sumAmt(pays.filter(p => !p.paid));
+    const allPaid = pays.length && pays.every(p => p.paid);
     const cur = ym === thisYm;
-    h += `<details class="month ${cur ? 'current' : ''}" ${cur && pays.length ? 'open' : ''}>
-      <summary><span>${MONTH_NAMES[m - 1]}</span><span class="num">${money(tot)}</span></summary><div class="inner">`;
+    const right = !pays.length ? money(0)
+      : allPaid ? `<span class="pos">✓ ${money(tot)}</span>`
+      : unpaid < tot ? `${money(unpaid)} <span class="small muted">/ ${money(tot)}</span>` : money(tot);
+    const open = UI.openMonths ? UI.openMonths.includes(ym) : cur && pays.length;
+    h += `<details class="month ${cur ? 'current' : ''} ${allPaid ? 'done' : ''}" data-ym="${ym}" ${open ? 'open' : ''}>
+      <summary><span>${MONTH_NAMES[m - 1]}</span><span class="num">${right}</span></summary><div class="inner">`;
     if (!pays.length) h += `<div class="row muted small">Taksit yok</div>`;
     const byBank = {};
     pays.forEach(p => (byBank[p.inst.bank] = byBank[p.inst.bank] || []).push(p));
@@ -312,9 +332,12 @@ function viewBorclar() {
       h += `<div class="bank-h">${esc(bank)}</div>`;
       ps.forEach(p => {
         const lbl = p.inst.count > 1 ? `${esc(p.inst.name)} ${p.no}/${p.inst.count}` : esc(p.inst.name);
-        h += `<div class="row" data-inst="${p.inst.id}"><div class="l">${lbl}</div><div class="r">${money(p.amount)}</div></div>`;
+        h += `<div class="row inst ${p.paid ? 'paid' : ''}" data-inst="${p.inst.id}">
+          <div class="l"><button class="chk" data-pay="${p.inst.id}" data-ym="${ym}" aria-label="Ödendi">${p.paid ? '✓' : ''}</button><span>${lbl}</span></div>
+          <div class="r">${money(p.amount)}</div></div>`;
       });
     }
+    if (pays.length) h += `<button class="link month-all" data-payall="${ym}" data-on="${allPaid ? '' : '1'}">${allPaid ? 'Bu ayın işaretlerini kaldır' : 'Bu ayın tümünü ödendi işaretle'}</button>`;
     h += `</div></details>`;
   }
   return h;
@@ -389,6 +412,17 @@ function bindView() {
     const d = t.dataset;
     if (d.filter) { UI.filter = d.filter; render(); }
     else if (d.edit) openEntry(S.entries.find(x => x.id === d.edit));
+    else if (d.pay || d.payall) {
+      UI.openMonths = [...v.querySelectorAll('details.month[open]')].map(x => x.dataset.ym);
+      if (d.pay) {
+        const inst = S.installments.find(x => x.id === d.pay);
+        setPaid(inst, d.ym, !(inst.paid || []).includes(d.ym));
+      } else {
+        live(S.installments).flatMap(installmentPayments).filter(p => p.ym === d.payall)
+          .forEach(p => { if (p.paid !== !!d.on) setPaid(p.inst, p.ym, !!d.on); });
+      }
+      save(); render();
+    }
     else if (d.inst) openInstallment(S.installments.find(x => x.id === d.inst));
     else if (d.catarea) { catArea = d.catarea; render(); }
     else if (d.catUp) moveCat(+d.catUp);
@@ -746,8 +780,8 @@ document.querySelector('.tabbar').onclick = e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
   UI.tab = b.dataset.tab; render(); window.scrollTo(0, 0);
 };
-$('#prevPeriod').onclick = () => { if (UI.tab === 'borclar') UI.year--; else UI.period = ymAdd(UI.period, -1); render(); };
-$('#nextPeriod').onclick = () => { if (UI.tab === 'borclar') UI.year++; else UI.period = ymAdd(UI.period, 1); render(); };
+$('#prevPeriod').onclick = () => { if (UI.tab === 'borclar') { UI.year--; UI.openMonths = null; } else UI.period = ymAdd(UI.period, -1); render(); };
+$('#nextPeriod').onclick = () => { if (UI.tab === 'borclar') { UI.year++; UI.openMonths = null; } else UI.period = ymAdd(UI.period, 1); render(); };
 $('#fab').onclick = () => UI.tab === 'borclar' ? openInstallment() : openEntry();
 
 // uygulama arka plandan dönünce tarih değişmiş olabilir; tabloda da değişiklik olabilir
