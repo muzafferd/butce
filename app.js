@@ -2,7 +2,7 @@
 
 /* ================= sabitler ================= */
 const KEY = 'butce.v1';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 const AREAS = {
   cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'ör. Köfteci Yusuf' },
@@ -780,6 +780,56 @@ document.querySelector('.tabbar').onclick = e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
   UI.tab = b.dataset.tab; render(); window.scrollTo(0, 0);
 };
+$('#periodBtn').onclick = () => { if (UI.tab === 'borclar') openYearPicker(); else if (UI.tab !== 'ayarlar') openPeriodPicker(); };
+
+/* ---- üstteki tarih alanı: dönem (ay + yıl) / borçlarda yıl seçimi ---- */
+function dataYears() {
+  const ys = new Set([new Date().getFullYear(), UI.year, Number(UI.period.slice(0, 4))]);
+  S.entries.forEach(e => { if (!e.deleted) ys.add(Number(periodOf(e.date).slice(0, 4))); });
+  S.installments.forEach(x => { if (!x.deleted) installmentPayments(x).forEach(p => ys.add(Number(p.ym.slice(0, 4)))); });
+  const arr = [...ys].filter(Number.isFinite);
+  const lo = Math.min(...arr), hi = Math.max(...arr) + 1;
+  return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+}
+function openPeriodPicker() {
+  let y = Number(UI.period.slice(0, 4));
+  const cur = periodOf(todayStr());
+  const used = new Set(S.entries.filter(e => !e.deleted).map(e => periodOf(e.date)));
+  const draw = () => {
+    const cells = Array.from({ length: 12 }, (_, i) => {
+      const key = `${y}-${pad(i + 1)}`, p = periodInfo(key);
+      const cls = [key === UI.period ? 'active' : '', key === cur ? 'today' : '', used.has(key) ? 'has' : ''].join(' ');
+      return `<button class="pick ${cls}" data-key="${key}"><b>${p.label}</b><span>${fmtDY(p.start).replace(/ \d{4}$/, '')}</span></button>`;
+    }).join('');
+    openSheet(`
+      <h2>Dönem seç<button class="link" id="cancel">Kapat</button></h2>
+      <div class="yearstep"><button class="nav-btn" id="yPrev" aria-label="Önceki yıl">‹</button><b>${y}</b><button class="nav-btn" id="yNext" aria-label="Sonraki yıl">›</button></div>
+      <div class="pick-grid">${cells}</div>
+      <div class="small muted pick-hint">Her dönem ayın ${S.settings.payday}. günü başlar · nokta: kayıt var</div>
+      ${UI.period !== cur ? '<button class="btn secondary" id="goNow">Bu döneme dön</button>' : ''}`);
+    $('#cancel').onclick = closeSheet;
+    $('#yPrev').onclick = () => { y--; draw(); };
+    $('#yNext').onclick = () => { y++; draw(); };
+    if ($('#goNow')) $('#goNow').onclick = () => pick(cur);
+    document.querySelectorAll('#sheet .pick').forEach(b => b.onclick = () => pick(b.dataset.key));
+  };
+  const pick = key => { UI.period = key; closeSheet(); render(); window.scrollTo(0, 0); };
+  draw();
+}
+function openYearPicker() {
+  const now = new Date().getFullYear();
+  const cells = dataYears().map(y =>
+    `<button class="pick ${y === UI.year ? 'active' : ''} ${y === now ? 'today' : ''}" data-y="${y}"><b>${y}</b></button>`).join('');
+  openSheet(`
+    <h2>Yıl seç<button class="link" id="cancel">Kapat</button></h2>
+    <div class="pick-grid">${cells}</div>
+    ${UI.year !== now ? '<button class="btn secondary" id="goNow">Bu yıla dön</button>' : ''}`);
+  const pick = y => { UI.year = y; UI.openMonths = null; closeSheet(); render(); window.scrollTo(0, 0); };
+  $('#cancel').onclick = closeSheet;
+  if ($('#goNow')) $('#goNow').onclick = () => pick(now);
+  document.querySelectorAll('#sheet .pick').forEach(b => b.onclick = () => pick(Number(b.dataset.y)));
+}
+
 $('#prevPeriod').onclick = () => { if (UI.tab === 'borclar') { UI.year--; UI.openMonths = null; } else UI.period = ymAdd(UI.period, -1); render(); };
 $('#nextPeriod').onclick = () => { if (UI.tab === 'borclar') { UI.year++; UI.openMonths = null; } else UI.period = ymAdd(UI.period, 1); render(); };
 $('#fab').onclick = () => UI.tab === 'borclar' ? openInstallment() : openEntry();

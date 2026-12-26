@@ -57,10 +57,28 @@ textarea { resize: vertical; min-height: 70px; }
   border-bottom: 1px solid var(--line);
 }
 .nav-btn { font-size: 30px; width: 48px; height: 44px; color: var(--accent); }
-.period { text-align: center; }
-.period-name { font-weight: 700; font-size: 18px; letter-spacing: .5px; }
+.period { text-align: center; padding: 2px 14px; border-radius: 10px; min-width: 150px; }
+.period:active { background: var(--line); }
+.period-name { font-weight: 700; font-size: 18px; letter-spacing: .5px; display: flex; align-items: center; justify-content: center; gap: 5px; }
+.period-name .caret { font-size: 11px; color: var(--accent); }
 .period-range { font-size: 12px; color: var(--muted); }
-.topbar.hide-nav .nav-btn { visibility: hidden; }
+.topbar.hide-nav .nav-btn, .topbar.hide-nav .caret { visibility: hidden; }
+.topbar.hide-nav .period { pointer-events: none; }
+
+/* dönem / yıl seçici */
+.yearstep { display: flex; align-items: center; justify-content: center; gap: 18px; margin-bottom: 10px; }
+.yearstep b { font-size: 22px; min-width: 70px; text-align: center; }
+.pick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pick { position: relative; padding: 12px 4px 10px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.pick b { font-size: 16px; }
+.pick span { font-size: 11px; color: var(--muted); }
+.pick.today { border-color: var(--accent); }
+.pick.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pick.active span { color: rgba(255,255,255,.8); }
+.pick.has::after { content: ''; position: absolute; top: 7px; right: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--pos); }
+.pick.active.has::after { background: #fff; }
+.pick-hint { margin-top: 10px; text-align: center; }
 
 main { padding: 12px 14px; max-width: 640px; margin: 0 auto; }
 
