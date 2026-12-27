@@ -2,7 +2,7 @@
 
 /* ================= sabitler ================= */
 const KEY = 'butce.v1';
-const VERSION = '1.5.2';
+const VERSION = '1.6.0';
 
 const AREAS = {
   cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'Ör. Köfteci Yusuf' },
@@ -21,14 +21,9 @@ function defaultState() {
   return {
     version: 1,
     settings: { payday: 10, dailyLimit: 1000 },
-    categories: {
-      cash: ['Market', 'Yemek', 'Eczane', 'Hanıma', 'Otopark', 'Mazot', 'HGS', 'Ebebek', 'Ekmek/Simit', 'Cafe', 'Kira', 'Yatırım', 'Diğer'],
-      card: ['Yapı Kredi', 'Akbank', 'Enpara', 'Kuveyttürk', 'Garanti', 'QNB', 'Ziraat'],
-      bill: ['Hanım Tel', 'Elektrik', 'Telefon', 'Su', 'Doğalgaz', 'İnternet'],
-      gift: ['A (Arge)', 'B (Birey)'],
-      income: ['Maaş', DEVIR, 'Kredi', 'Diğer gelir'],
-      debt: ['EKO', 'EKO SNL', 'QNB', 'ZİRAAT', 'ENPARA', 'FIBABANK', 'KUVEYTTÜRK', 'GARANTİ', 'AKBANK'],
-    },
+    // Varsayılan kategoriler bilerek kısa (kullanıcı isteği, v1.6.0); gerisini kullanıcı kendisi ekler.
+    categories: { cash: ['Market', 'Yemek'], card: [], bill: [], gift: [], income: [], debt: [] },
+    catsTrimmed: true, // eski uzun varsayılan listeler bir kez kısaltıldı (bkz. load)
     // Her kayıtta ayrıca: u = son değişiklik (ms), s = tabloyla eşit mi, deleted = silindi (eşitleme için iz)
     entries: [],       // {id, area, date:'YYYY-MM-DD', cat, note, amount}
     installments: [],  // {id, bank, name, monthly, count, start:'YYYY-MM', paid:['YYYY-MM',...]}
@@ -52,6 +47,10 @@ function load() {
       categories: { ...d.categories, ...(s.categories || {}) },
       notes: s.notes || {},
     };
+    if (!s.catsTrimmed) { // v1.6.0: eski varsayılan listeler bir kez temizlenir (kalemlerin kategorileri değişmez)
+      st.categories = { ...d.categories };
+      st.catsTrimmed = true;
+    }
     for (const r of [...st.entries, ...st.installments]) {
       if (r.u == null) r.u = 1;       // eski kayıt: tablodaki daha yeni sürüm kazansın
       if (r.s == null) r.s = false;   // henüz tabloya gönderilmedi
@@ -639,6 +638,8 @@ $('#backdrop').onclick = closeSheet;
 function catOptions(list, selected) {
   const opts = list.map(c => `<option value="${esc(c)}" ${c === selected ? 'selected' : ''}>${esc(catLabel(c))}</option>`);
   if (selected && !list.includes(selected)) opts.unshift(`<option value="${esc(selected)}" selected>${esc(catLabel(selected))}</option>`);
+  // Liste boşsa "Yeni Kategori" tek ve seçili seçenek olur, ona dokununca change olayı gelmez → yer tutucu ekle.
+  if (!opts.length) opts.push(`<option value="" selected disabled>Kategori Seç</option>`);
   return opts.join('') + `<option value="__new">＋ Yeni Kategori…</option>`;
 }
 function askNewCat(listKey, select, fallback) {
@@ -793,11 +794,6 @@ function mergeList(local, server) {
   return out;
 }
 
-function addMissingCats() {
-  for (const e of live(S.entries)) if (e.cat && !S.categories[e.area]?.includes(e.cat)) S.categories[e.area].push(e.cat);
-  for (const x of live(S.installments)) if (x.bank && !S.categories.debt.includes(x.bank)) S.categories.debt.push(x.bank);
-}
-
 async function sync(manual) {
   if (!syncOn()) { if (manual) toast('Önce E-Tablolar bağlantısını kur'); return; }
   if (syncing) { syncAgain = true; return; }
@@ -823,7 +819,7 @@ async function sync(manual) {
     if (!data.entries.length && syncedBefore > 5) throw new Error('Tablo boş göründü; telefondaki veriler korunuyor');
     S.entries = mergeList(S.entries, data.entries);
     S.installments = mergeList(S.installments, data.installments);
-    addMissingCats();
+    // Kalemlerdeki kategoriler listeye geri eklenmez (v1.6.0): liste kullanıcının kendi seçtikleri.
     S.sync.last = Date.now(); S.sync.error = null;
     persist();
     if (manual) toast('Eşitlendi');
