@@ -2,7 +2,7 @@
 
 /* ================= sabitler ================= */
 const KEY = 'butce.v1';
-const VERSION = '1.5.1';
+const VERSION = '1.5.2';
 
 const AREAS = {
   cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'Ör. Köfteci Yusuf' },
@@ -249,12 +249,12 @@ function viewOzet() {
   }
   if (actions) h += `<div class="card"><h3>Dönem Başı</h3>${actions}</div>`;
 
-  if (syncOn()) h += `<div class="small muted" style="text-align:center">${syncStatusText()}</div>`;
   if (s.isCurrent) h += viewToday();
+  if (syncOn()) h += `<div class="small muted sync-line">${esc(syncStatusText())}</div>`;   // sayfanın en altı
   return h;
 }
 
-/* ---- günün son işlemleri (Özet'in en altı) ---- */
+/* ---- günün son işlemleri (Özet'in altı) ---- */
 const TODAY_MAX = 5;
 // Eklenme anı (ms): kimliğin ilk 8 hanesi zaman damgasıdır. Taksit (p-...) ve
 // başka biçimdeki kimliklerde bu yok; onlarda son değişiklik anı (u) kullanılır.

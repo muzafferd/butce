@@ -119,6 +119,8 @@ main { padding: 12px 14px; max-width: 640px; margin: 0 auto; }
 .today-list { margin-bottom: 44px; }  /* + düğmesi son kalemin tutarını örtmesin */
 .today-list .item { padding: 9px 0; border-radius: 0; }
 .today-list h3 + .item { border-top: 0; }
+.sync-line { text-align: center; padding: 0 72px; }  /* yanlardaki boşluk: + düğmesinin altına girmesin */
+.today-list + .sync-line { margin: -32px 0 14px; }   /* 44px'lik boşluğun içine otursun, sayfa uzamasın */
 
 /* borçlar */
 .month { margin-bottom: 8px; }
