@@ -2,7 +2,7 @@
 
 /* ================= sabitler ================= */
 const KEY = 'butce.v1';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 const AREAS = {
   cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'ör. Köfteci Yusuf' },
@@ -241,10 +241,42 @@ function viewOzet() {
   if (actions) h += `<div class="card"><h3>Dönem başı</h3>${actions}</div>`;
 
   if (syncOn()) h += `<div class="small muted" style="text-align:center">${syncStatusText()}</div>`;
+  if (s.isCurrent) h += viewToday();
   return h;
 }
 
+/* ---- günün son işlemleri (Özet'in en altı) ---- */
+const TODAY_MAX = 5;
+// Eklenme anı (ms): kimliğin ilk 8 hanesi zaman damgasıdır. Taksit (p-...) ve
+// başka biçimdeki kimliklerde bu yok; onlarda son değişiklik anı (u) kullanılır.
+function addedAt(e) {
+  if (/^[0-9a-z]{9,13}$/.test(e.id)) {
+    const ms = parseInt(e.id.slice(0, 8), 36);
+    if (ms > 1.5e12 && ms <= Date.now() + 86400000) return ms;
+  }
+  return e.u || 0;
+}
+function viewToday() {
+  const today = todayStr();
+  const list = live(S.entries).filter(e => e.date === today)
+    .map((e, i) => ({ e, i, at: addedAt(e) }))
+    .sort((a, b) => b.at - a.at || b.i - a.i)   // aynı anda eklenenlerde listeye son giren üstte
+    .slice(0, TODAY_MAX).map(x => x.e);
+  return `<div class="card today-list"><h3>Günün son işlemleri</h3>` +
+    (list.length ? list.map((e, i) => itemRow(e, i === list.length - 1, today)).join('')
+      : `<div class="small muted">Bugün henüz işlem yok.</div>`) + `</div>`;
+}
+
 /* ---------------- Kalemler ---------------- */
+function itemRow(e, isLast, today) {
+  const pending = e.area === 'bill' && e.date > today;
+  const sign = e.area === 'income' ? 'pos' : '';
+  return `<button class="item ${isLast ? 'last' : ''} ${pending ? 'pending' : ''}" data-edit="${e.id}">
+      <span class="dot" style="background:${AREAS[e.area].color}"></span>
+      <span class="t"><div class="t1">${esc(e.cat)}${e.note ? ' · ' + esc(e.note) : ''}</div>
+      <div class="t2">${AREAS[e.area].short}${pending ? '<span class="badge">bekliyor</span>' : ''}${e.id.startsWith('p-') ? '<span class="badge">taksit</span>' : ''}</div></span>
+      <span class="amt ${sign}">${e.area === 'income' ? '+' : ''}${money(e.amount)}</span></button>`;
+}
 function viewKalemler() {
   const chips = [['all', 'Tümü'], ...AREA_ORDER.map(a => [a, AREAS[a].short])]
     .map(([k, n]) => `<button class="chip ${UI.filter === k ? 'active' : ''}" data-filter="${k}">${n}</button>`).join('');
@@ -264,13 +296,7 @@ function viewKalemler() {
   list.forEach((e, i) => {
     if (e.date !== lastDay) { h += `<div class="day-h">${fmtDY(e.date)}</div>`; lastDay = e.date; }
     const isLast = i === list.length - 1 || list[i + 1].date !== e.date;
-    const pending = e.area === 'bill' && e.date > today;
-    const sign = e.area === 'income' ? 'pos' : '';
-    h += `<button class="item ${isLast ? 'last' : ''} ${pending ? 'pending' : ''}" data-edit="${e.id}">
-      <span class="dot" style="background:${AREAS[e.area].color}"></span>
-      <span class="t"><div class="t1">${esc(e.cat)}${e.note ? ' · ' + esc(e.note) : ''}</div>
-      <div class="t2">${AREAS[e.area].short}${pending ? '<span class="badge">bekliyor</span>' : ''}${e.id.startsWith('p-') ? '<span class="badge">taksit</span>' : ''}</div></span>
-      <span class="amt ${sign}">${e.area === 'income' ? '+' : ''}${money(e.amount)}</span></button>`;
+    h += itemRow(e, isLast, today);
   });
   return h + '</div>';
 }
