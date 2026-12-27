@@ -2,14 +2,14 @@
 
 /* ================= sabitler ================= */
 const KEY = 'butce.v1';
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 
 const AREAS = {
-  cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'ör. Köfteci Yusuf' },
-  card:   { name: 'Kredi Kartı',         short: 'Kredi Kartı', color: 'var(--card-c)', hint: 'ör. Aralık ekstresi' },
-  bill:   { name: 'Fatura',              short: 'Fatura',      color: 'var(--bill)',   hint: 'ör. Aralık faturası' },
-  gift:   { name: 'Hediye Kartı',        short: 'Hediye Kartı',color: 'var(--gift)',   hint: 'ör. Market' },
-  income: { name: 'Gelir',               short: 'Gelir',       color: 'var(--income)', hint: 'ör. Kasım ayı maaş' },
+  cash:   { name: 'Nakit + Banka Kartı', short: 'Nakit/Banka', color: 'var(--cash)',   hint: 'Ör. Köfteci Yusuf' },
+  card:   { name: 'Kredi Kartı',         short: 'Kredi Kartı', color: 'var(--card-c)', hint: 'Ör. Aralık Ekstresi' },
+  bill:   { name: 'Fatura',              short: 'Fatura',      color: 'var(--bill)',   hint: 'Ör. Aralık Faturası' },
+  gift:   { name: 'Hediye Kartı',        short: 'Hediye Kartı',color: 'var(--gift)',   hint: 'Ör. Market' },
+  income: { name: 'Gelir',               short: 'Gelir',       color: 'var(--income)', hint: 'Ör. Kasım Ayı Maaş' },
 };
 const AREA_ORDER = ['cash', 'card', 'bill', 'gift', 'income'];
 const MONTH_ABBR = ['OCK', 'ŞBT', 'MRT', 'NSN', 'MYS', 'HZR', 'TMZ', 'AĞS', 'EYL', 'EKM', 'KSM', 'ARLK'];
@@ -86,6 +86,15 @@ const r2 = n => Math.round(n * 100) / 100;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = sel => document.querySelector(sel);
 
+/* ---- yazım: yalnızca ekranda büyütülür; kayıt, eşitleme, yedek ve CSV yazıldığı gibi kalır ---- */
+// Her kelimenin ilk harfini büyütür, kalanına dokunmaz (KREDİ, iPhone gibi yazımlar aynı kalır).
+const titleTR = s => String(s ?? '').replace(/[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}]+)*/gu,
+  w => /^.+\p{Lu}/u.test(w) ? w : w[0].toLocaleUpperCase('tr-TR') + w.slice(1));
+// Uygulamanın kendi hazır kategorileri; kullanıcının yazdığı adlar olduğu gibi gösterilir.
+const CAT_LABELS = { [DEVIR]: 'Önceki Aydan Devir', 'Diğer gelir': 'Diğer Gelir' };
+const catLabel = c => Object.hasOwn(CAT_LABELS, c) ? CAT_LABELS[c] : c;
+const findCat = (list, n) => list.find(c => c === n || catLabel(c) === n);
+
 function parseAmount(s) {
   s = String(s).trim().replace(/[\s₺]/g, '');
   if (!s) return NaN;
@@ -152,7 +161,7 @@ function render() {
   top.classList.remove('hide-nav');
   if (UI.tab === 'borclar') {
     $('#periodName').textContent = String(UI.year);
-    $('#periodRange').textContent = 'Taksit planı';
+    $('#periodRange').textContent = 'Taksit Planı';
   } else if (UI.tab === 'ayarlar') {
     top.classList.add('hide-nav');
     $('#periodName').textContent = 'Ayarlar';
@@ -160,7 +169,7 @@ function render() {
   } else {
     const p = periodInfo(UI.period);
     $('#periodName').textContent = p.label;
-    $('#periodRange').textContent = `${fmtDY(p.start)} – ${fmtDY(p.end)}` + (UI.period === periodOf(todayStr()) ? ' · bu dönem' : '');
+    $('#periodRange').textContent = `${fmtDY(p.start)} – ${fmtDY(p.end)}` + (UI.period === periodOf(todayStr()) ? ' · Bu Dönem' : '');
   }
   $('#fab').style.display = UI.tab === 'ayarlar' ? 'none' : '';
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === UI.tab));
@@ -175,55 +184,55 @@ function viewOzet() {
   let h = '';
 
   if (syncOn() && S.sync.error) {
-    h += `<div class="card small neg">E-Tablolar eşitlemesi başarısız: ${esc(S.sync.error)}
-      <button class="link" data-act="sync-now">Tekrar dene</button></div>`;
+    h += `<div class="card small neg">E-Tablolar Eşitlemesi Başarısız: ${esc(S.sync.error)}
+      <button class="link" data-act="sync-now">Tekrar Dene</button></div>`;
   } else if (!syncOn() && S.entries.length && daysSinceBackup() > 14) {
-    h += `<div class="card small">Son yedek: ${S.lastBackup ? fmtDY(S.lastBackup) : 'hiç alınmadı'}.
-      <button class="link" data-act="goto-backup">Yedek al</button></div>`;
+    h += `<div class="card small">Son Yedek: ${S.lastBackup ? fmtDY(S.lastBackup) : 'Hiç Alınmadı'}.
+      <button class="link" data-act="goto-backup">Yedek Al</button></div>`;
   }
 
   if (s.isCurrent) {
     h += `<div class="card hero">
-      <div class="label">Bugün harcanabilecek maksimum</div>
+      <div class="label">Bugün Harcanabilecek Maksimum</div>
       <div class="big num ${s.maxToday < 0 ? 'neg' : ''}">${money(s.maxToday)}</div>
-      <div class="small muted">Günlük limit ${money(S.settings.dailyLimit)} · maaşa ${s.days} gün</div>
+      <div class="small muted">Günlük Limit ${money(S.settings.dailyLimit)} · Maaşa ${s.days} Gün</div>
     </div>`;
   } else {
     h += `<div class="card hero">
-      <div class="label">Dönem sonu kalan</div>
+      <div class="label">Dönem Sonu Kalan</div>
       <div class="big num ${s.kalan < 0 ? 'neg' : 'pos'}">${money(s.kalan)}</div>
     </div>`;
   }
 
   h += `<div class="grid2">
     <div class="card stat"><div class="label">Gelir</div><div class="val num pos">${money(s.t.income)}</div></div>
-    <div class="card stat"><div class="label">Genel toplam</div><div class="val num">${money(s.genel)}</div></div>
+    <div class="card stat"><div class="label">Genel Toplam</div><div class="val num">${money(s.genel)}</div></div>
     <div class="card stat"><div class="label">Kalan</div><div class="val num ${s.kalan < 0 ? 'neg' : ''}">${money(s.kalan)}</div></div>
-    <div class="card stat"><div class="label">Günlük harcama limiti</div><div class="val num">${s.dailySpend == null ? '–' : money(s.dailySpend)}</div></div>
+    <div class="card stat"><div class="label">Günlük Harcama Limiti</div><div class="val num">${s.dailySpend == null ? '–' : money(s.dailySpend)}</div></div>
   </div>`;
 
   h += `<div class="card"><h3>Alanlar</h3>`;
   for (const a of ['cash', 'card', 'bill']) {
-    const extra = a === 'bill' && s.billPending ? ` <span class="badge">+${money(s.billPending)} bekliyor</span>` : '';
+    const extra = a === 'bill' && s.billPending ? ` <span class="badge">+${money(s.billPending)} Bekliyor</span>` : '';
     h += `<div class="row"><div class="l"><span class="dot" style="background:${AREAS[a].color}"></span>${AREAS[a].name}${extra}</div><div class="r">${money(s.t[a])}</div></div>`;
   }
-  h += `<div class="row total"><div class="l">Genel toplam</div><div class="r">${money(s.genel)}</div></div>`;
-  h += `<div class="row"><div class="l"><span class="dot" style="background:${AREAS.gift.color}"></span>Hediye kartı</div><div class="r">${money(s.t.gift)}</div></div>`;
-  h += `<div class="row total"><div class="l">Genel toplam + hediye kartı</div><div class="r">${money(s.genelGift)}</div></div>`;
+  h += `<div class="row total"><div class="l">Genel Toplam</div><div class="r">${money(s.genel)}</div></div>`;
+  h += `<div class="row"><div class="l"><span class="dot" style="background:${AREAS.gift.color}"></span>Hediye Kartı</div><div class="r">${money(s.t.gift)}</div></div>`;
+  h += `<div class="row total"><div class="l">Genel Toplam + Hediye Kartı</div><div class="r">${money(s.genelGift)}</div></div>`;
   h += `</div>`;
 
   // hediye kartları kart bazında
   const giftByCat = {};
   entriesOf(UI.period).filter(e => e.area === 'gift').forEach(e => giftByCat[e.cat] = (giftByCat[e.cat] || 0) + e.amount);
   if (Object.keys(giftByCat).length) {
-    h += `<div class="card"><h3>Hediye kartları</h3>` +
-      Object.entries(giftByCat).map(([c, v]) => `<div class="row"><div class="l">${esc(c)}</div><div class="r">${money(v)}</div></div>`).join('') + `</div>`;
+    h += `<div class="card"><h3>Hediye Kartları</h3>` +
+      Object.entries(giftByCat).map(([c, v]) => `<div class="row"><div class="l">${esc(catLabel(c))}</div><div class="r">${money(v)}</div></div>`).join('') + `</div>`;
   }
 
   if (s.pendingBills.length) {
-    h += `<div class="card"><h3>Bekleyen faturalar</h3>` +
+    h += `<div class="card"><h3>Bekleyen Faturalar</h3>` +
       s.pendingBills.sort((a, b) => a.date.localeCompare(b.date)).map(e =>
-        `<div class="row"><div class="l">${esc(e.cat)} <span class="muted small">${fmtD(e.date)}</span></div><div class="r">${money(e.amount)}</div></div>`).join('') + `</div>`;
+        `<div class="row"><div class="l">${esc(catLabel(e.cat))} <span class="muted small">${fmtD(e.date)}</span></div><div class="r">${money(e.amount)}</div></div>`).join('') + `</div>`;
   }
 
   // dönem başı yardımcıları
@@ -233,12 +242,12 @@ function viewOzet() {
   let actions = '';
   if (prev.length && !cur.some(e => e.area === 'income' && e.cat === DEVIR)) {
     const pk = summary(prevKey, '9999-12-31').kalan;
-    actions += `<button class="btn secondary" data-act="devir">${periodInfo(prevKey).label} döneminden devir ekle (${money(pk)})</button>`;
+    actions += `<button class="btn secondary" data-act="devir">${periodInfo(prevKey).label} Döneminden Devir Ekle (${money(pk)})</button>`;
   }
   if (prev.some(e => e.area === 'bill') && !cur.some(e => e.area === 'bill')) {
-    actions += `<button class="btn secondary" data-act="copy-bills">Faturaları ${periodInfo(prevKey).label} döneminden kopyala</button>`;
+    actions += `<button class="btn secondary" data-act="copy-bills">Faturaları ${periodInfo(prevKey).label} Döneminden Kopyala</button>`;
   }
-  if (actions) h += `<div class="card"><h3>Dönem başı</h3>${actions}</div>`;
+  if (actions) h += `<div class="card"><h3>Dönem Başı</h3>${actions}</div>`;
 
   if (syncOn()) h += `<div class="small muted" style="text-align:center">${syncStatusText()}</div>`;
   if (s.isCurrent) h += viewToday();
@@ -262,7 +271,7 @@ function viewToday() {
     .map((e, i) => ({ e, i, at: addedAt(e) }))
     .sort((a, b) => b.at - a.at || b.i - a.i)   // aynı anda eklenenlerde listeye son giren üstte
     .slice(0, TODAY_MAX).map(x => x.e);
-  return `<div class="card today-list"><h3>Günün son işlemleri</h3>` +
+  return `<div class="card today-list"><h3>Günün Son İşlemleri</h3>` +
     (list.length ? list.map((e, i) => itemRow(e, i === list.length - 1, today)).join('')
       : `<div class="small muted">Bugün henüz işlem yok.</div>`) + `</div>`;
 }
@@ -273,8 +282,8 @@ function itemRow(e, isLast, today) {
   const sign = e.area === 'income' ? 'pos' : '';
   return `<button class="item ${isLast ? 'last' : ''} ${pending ? 'pending' : ''}" data-edit="${e.id}">
       <span class="dot" style="background:${AREAS[e.area].color}"></span>
-      <span class="t"><div class="t1">${esc(e.cat)}${e.note ? ' · ' + esc(e.note) : ''}</div>
-      <div class="t2">${AREAS[e.area].short}${pending ? '<span class="badge">bekliyor</span>' : ''}${e.id.startsWith('p-') ? '<span class="badge">taksit</span>' : ''}</div></span>
+      <span class="t"><div class="t1">${esc(catLabel(e.cat))}${e.note ? ' · ' + esc(titleTR(e.note)) : ''}</div>
+      <div class="t2">${AREAS[e.area].short}${pending ? '<span class="badge">Bekliyor</span>' : ''}${e.id.startsWith('p-') ? '<span class="badge">Taksit</span>' : ''}</div></span>
       <span class="amt ${sign}">${e.area === 'income' ? '+' : ''}${money(e.amount)}</span></button>`;
 }
 function viewKalemler() {
@@ -287,7 +296,7 @@ function viewKalemler() {
   let h = `<div class="chips">${chips}</div>`;
   if (UI.filter !== 'all') {
     const tot = list.filter(e => !(e.area === 'bill' && e.date > today)).reduce((x, e) => x + e.amount, 0);
-    h += `<div class="card"><div class="row total"><div class="l">${AREAS[UI.filter].name} toplamı</div><div class="r">${money(tot)}</div></div></div>`;
+    h += `<div class="card"><div class="row total"><div class="l">${AREAS[UI.filter].name} Toplamı</div><div class="r">${money(tot)}</div></div></div>`;
   }
   if (!list.length) return h + `<div class="empty">Bu dönemde kalem yok.<br>Eklemek için + düğmesine dokun.</div>`;
 
@@ -355,10 +364,10 @@ function viewBorclar() {
   const thisMonth = all.filter(p => p.ym === thisYm && !p.paid);
 
   let h = `<div class="grid2">
-    <div class="card stat"><div class="label">Kalan borç (ödenmemiş)</div><div class="val num neg">${money(sumAmt(unpaidAll))}</div></div>
-    <div class="card stat"><div class="label">Bu ay ödenecek</div><div class="val num">${money(sumAmt(thisMonth))}</div></div>
-    <div class="card stat"><div class="label">${UI.year} toplam</div><div class="val num">${money(sumAmt(year))}</div></div>
-    <div class="card stat"><div class="label">${UI.year} ödenen</div><div class="val num pos">${money(sumAmt(year.filter(p => p.paid)))}</div></div>
+    <div class="card stat"><div class="label">Kalan Borç (Ödenmemiş)</div><div class="val num neg">${money(sumAmt(unpaidAll))}</div></div>
+    <div class="card stat"><div class="label">Bu Ay Ödenecek</div><div class="val num">${money(sumAmt(thisMonth))}</div></div>
+    <div class="card stat"><div class="label">${UI.year} Toplam</div><div class="val num">${money(sumAmt(year))}</div></div>
+    <div class="card stat"><div class="label">${UI.year} Ödenen</div><div class="val num pos">${money(sumAmt(year.filter(p => p.paid)))}</div></div>
   </div>
   <div class="small muted" style="margin:-4px 4px 10px">Taksitin solundaki daireye dokun: ödendi olarak işaretlenir, kalan borçtan düşer ve Kalemler'e o banka adıyla Kredi Kartı ödemesi eklenir. İşaret kaldırılınca o kalem de silinir.</div>`;
 
@@ -378,7 +387,7 @@ function viewBorclar() {
     const open = UI.openMonths ? UI.openMonths.includes(ym) : cur && pays.length;
     h += `<details class="month ${cur ? 'current' : ''} ${allPaid ? 'done' : ''}" data-ym="${ym}" ${open ? 'open' : ''}>
       <summary><span>${MONTH_NAMES[m - 1]}</span><span class="num">${right}</span></summary><div class="inner">`;
-    if (!pays.length) h += `<div class="row muted small">Taksit yok</div>`;
+    if (!pays.length) h += `<div class="row muted small">Taksit Yok</div>`;
     const byBank = {};
     pays.forEach(p => (byBank[p.inst.bank] = byBank[p.inst.bank] || []).push(p));
     for (const [bank, ps] of Object.entries(byBank)) {
@@ -390,7 +399,7 @@ function viewBorclar() {
           <div class="r">${money(p.amount)}</div></div>`;
       });
     }
-    if (pays.length) h += `<button class="link month-all" data-payall="${ym}" data-on="${allPaid ? '' : '1'}">${allPaid ? 'Bu ayın işaretlerini kaldır' : 'Bu ayın tümünü ödendi işaretle'}</button>`;
+    if (pays.length) h += `<button class="link month-all" data-payall="${ym}" data-on="${allPaid ? '' : '1'}">${allPaid ? 'Bu Ayın İşaretlerini Kaldır' : 'Bu Ayın Tümünü Ödendi İşaretle'}</button>`;
     h += `</div></details>`;
   }
   return h;
@@ -399,28 +408,28 @@ function viewBorclar() {
 /* ---------------- Ayarlar ---------------- */
 let catArea = 'cash';
 function viewAyarlar() {
-  const segNames = { ...Object.fromEntries(AREA_ORDER.map(a => [a, AREAS[a].short])), debt: 'Borç bankası' };
+  const segNames = { ...Object.fromEntries(AREA_ORDER.map(a => [a, AREAS[a].short])), debt: 'Borç Bankası' };
   const seg = Object.entries(segNames).map(([k, n]) =>
     `<button data-catarea="${k}" class="${catArea === k ? 'active' : ''}" style="${catArea === k ? `background:${k === 'debt' ? 'var(--accent)' : AREAS[k].color}` : ''}">${n}</button>`).join('');
   const cats = S.categories[catArea].map((c, i) =>
-    `<div class="row"><div class="l">${esc(c)}</div><div class="r">
+    `<div class="row"><div class="l">${esc(catLabel(c))}</div><div class="r">
       <button class="link" data-cat-up="${i}" aria-label="Yukarı">↑</button>
-      <button class="link" data-cat-ren="${i}">Adını değiştir</button>
+      <button class="link" data-cat-ren="${i}">Adını Değiştir</button>
       <button class="link neg" data-cat-del="${i}">Sil</button></div></div>`).join('');
 
   return `
   <div class="card"><h3>Hesap</h3>
-    <div class="field"><label>Maaş günü (dönem bu günde başlar)</label>
+    <div class="field"><label>Maaş Günü (dönem bu günde başlar)</label>
       <input id="setPayday" type="number" inputmode="numeric" min="1" max="28" value="${S.settings.payday}"></div>
-    <div class="field"><label>Günlük limit (₺)</label>
+    <div class="field"><label>Günlük Limit (₺)</label>
       <input id="setLimit" type="text" inputmode="decimal" value="${nf.format(S.settings.dailyLimit)}"></div>
   </div>
 
   <div class="card cat-list"><h3>Kategoriler</h3>
     <div class="seg" style="margin-bottom:10px">${seg}</div>
-    ${cats || '<div class="muted small">Kategori yok</div>'}
+    ${cats || '<div class="muted small">Kategori Yok</div>'}
     <div class="cat-row" style="margin-top:10px">
-      <input id="newCat" placeholder="Yeni kategori adı">
+      <input id="newCat" placeholder="Yeni Kategori Adı">
       <button class="btn inline" data-act="add-cat">Ekle</button>
     </div>
   </div>
@@ -428,31 +437,31 @@ function viewAyarlar() {
   <div class="card" id="syncCard"><h3>Google E-Tablolar</h3>
     ${syncOn() ? `
       <div class="small ${S.sync.error ? 'neg' : 'muted'}">${syncStatusText()}</div>
-      <button class="btn" data-act="sync-now">Şimdi eşitle</button>
-      <button class="btn danger" data-act="sync-off">Bağlantıyı kaldır</button>
+      <button class="btn" data-act="sync-now">Şimdi Eşitle</button>
+      <button class="btn danger" data-act="sync-off">Bağlantıyı Kaldır</button>
     ` : `
       <div class="small muted">Kalemler Google E-Tablolar dosyandaki "Uygulama_Veri" sayfasıyla iki yönlü eşitlenir.
         Adresi ve anahtarı tablodaki Bütçe betiği verir.</div>
-      <div class="field" style="margin-top:10px"><label>Web uygulaması adresi</label>
+      <div class="field" style="margin-top:10px"><label>Web Uygulaması Adresi</label>
         <input id="syncUrl" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://script.google.com/macros/s/.../exec"></div>
       <div class="field"><label>Anahtar</label>
         <input id="syncToken" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
-      <button class="btn" data-act="sync-connect">Bağlan ve eşitle</button>
+      <button class="btn" data-act="sync-connect">Bağlan Ve Eşitle</button>
     `}
   </div>
 
   <div class="card" id="backupCard"><h3>Yedek</h3>
     <div class="small muted">Veriler yalnızca bu telefonda duruyor. Düzenli yedek al ve Dosyalar'a / iCloud'a kaydet.
-      Son yedek: ${S.lastBackup ? fmtDY(S.lastBackup) : 'hiç alınmadı'}.</div>
-    <button class="btn" data-act="backup">Yedeği dışa aktar (JSON)</button>
-    <button class="btn secondary" data-act="restore">Yedekten geri yükle</button>
-    <button class="btn secondary" data-act="csv">Excel için CSV dışa aktar</button>
+      Son Yedek: ${S.lastBackup ? fmtDY(S.lastBackup) : 'Hiç Alınmadı'}.</div>
+    <button class="btn" data-act="backup">Yedeği Dışa Aktar (JSON)</button>
+    <button class="btn secondary" data-act="restore">Yedekten Geri Yükle</button>
+    <button class="btn secondary" data-act="csv">Excel İçin CSV Dışa Aktar</button>
     <input type="file" id="restoreFile" accept=".json,application/json" hidden>
   </div>
 
   <div class="card"><h3>Veri</h3>
-    <div class="small muted">${live(S.entries).length} kalem · ${live(S.installments).length} taksitli borç · sürüm ${VERSION}</div>
-    <button class="btn danger" data-act="wipe">Tüm verileri sil</button>
+    <div class="small muted">${live(S.entries).length} Kalem · ${live(S.installments).length} Taksitli Borç · Sürüm ${VERSION}</div>
+    <button class="btn danger" data-act="wipe">Tüm Verileri Sil</button>
   </div>`;
 }
 
@@ -479,8 +488,8 @@ function bindView() {
       }
       save(); render();
       if (made.length === 1) toast(`Kredi Kartı · ${made[0].cat}: ${money(made[0].amount)} → ${periodInfo(periodOf(made[0].date)).label}`);
-      else if (made.length) toast(`${made.length} Kredi Kartı kalemi eklendi (${money(sumAmt(made))})`);
-      else if (removed) toast(removed === 1 ? 'Kredi Kartı kalemi kaldırıldı' : `${removed} Kredi Kartı kalemi kaldırıldı`);
+      else if (made.length) toast(`${made.length} Kredi Kartı Kalemi Eklendi (${money(sumAmt(made))})`);
+      else if (removed) toast(removed === 1 ? 'Kredi Kartı Kalemi Kaldırıldı' : `${removed} Kredi Kartı Kalemi Kaldırıldı`);
     }
     else if (d.inst) openInstallment(S.installments.find(x => x.id === d.inst));
     else if (d.catarea) { catArea = d.catarea; render(); }
@@ -492,13 +501,13 @@ function bindView() {
   const pd = $('#setPayday');
   if (pd) pd.onchange = () => {
     const n = Math.round(Number(pd.value));
-    if (n >= 1 && n <= 28) { S.settings.payday = n; save(); if (syncOn()) scheduleSync(); UI.period = periodOf(todayStr()); toast('Maaş günü kaydedildi'); }
+    if (n >= 1 && n <= 28) { S.settings.payday = n; save(); if (syncOn()) scheduleSync(); UI.period = periodOf(todayStr()); toast('Maaş Günü Kaydedildi'); }
     else { pd.value = S.settings.payday; toast('1 ile 28 arasında olmalı'); }
   };
   const lim = $('#setLimit');
   if (lim) lim.onchange = () => {
     const n = parseAmount(lim.value);
-    if (n >= 0) { S.settings.dailyLimit = n; save(); if (syncOn()) scheduleSync(); lim.value = nf.format(n); toast('Günlük limit kaydedildi'); }
+    if (n >= 0) { S.settings.dailyLimit = n; save(); if (syncOn()) scheduleSync(); lim.value = nf.format(n); toast('Günlük Limit Kaydedildi'); }
     else lim.value = nf.format(S.settings.dailyLimit);
   };
   const rf = $('#restoreFile');
@@ -511,7 +520,7 @@ const actions = {
     const prevKey = ymAdd(UI.period, -1);
     const k = r2(summary(prevKey, '9999-12-31').kalan);
     S.entries.push(touch({ id: uid(), area: 'income', date: periodInfo(UI.period).start, cat: DEVIR, note: periodInfo(prevKey).label, amount: k }));
-    save(); render(); toast('Devir eklendi');
+    save(); render(); toast('Devir Eklendi');
   },
   'copy-bills'() {
     const prevKey = ymAdd(UI.period, -1);
@@ -527,7 +536,7 @@ const actions = {
   'add-cat'() {
     const inp = $('#newCat'); const n = inp.value.trim();
     if (!n) return;
-    if (S.categories[catArea].includes(n)) return toast('Bu kategori zaten var');
+    if (findCat(S.categories[catArea], n)) return toast('Bu kategori zaten var');
     S.categories[catArea].push(n); save(); render();
   },
   backup() {
@@ -539,7 +548,7 @@ const actions = {
   async 'sync-connect'() {
     const url = $('#syncUrl').value.trim(), token = $('#syncToken').value.trim();
     if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) return toast('Adres https://script.google.com/... ile başlamalı');
-    if (!token) return toast('Anahtarı gir');
+    if (!token) return toast('Anahtarı Gir');
     S.sync = { url, token, last: null, error: null };
     persist(); render();
     await sync(true);
@@ -565,7 +574,7 @@ const actions = {
     const extra = syncOn() ? ' (E-Tablolar bağlantısı da kaldırılır; tablodaki veriler silinmez)' : '';
     if (!confirm(`Bu telefondaki tüm kalemler, borçlar ve ayarlar silinecek${extra}. Geri alınamaz. Emin misin?`)) return;
     if (!confirm('Son kez soruyorum: her şey silinsin mi?')) return;
-    S = defaultState(); persist(); render(); toast('Veriler silindi');
+    S = defaultState(); persist(); render(); toast('Veriler Silindi');
   },
 };
 
@@ -575,8 +584,8 @@ function moveCat(i) {
 }
 function renameCat(i) {
   const l = S.categories[catArea]; const old = l[i];
-  const n = (prompt('Yeni ad', old) || '').trim();
-  if (!n || n === old) return;
+  const n = (prompt('Yeni Ad', catLabel(old)) || '').trim();
+  if (!n || n === old || n === catLabel(old)) return;
   l[i] = n;
   if (catArea === 'debt') live(S.installments).forEach(x => { if (x.bank === old) touch(x).bank = n; });
   else live(S.entries).forEach(e => { if (e.area === catArea && e.cat === old) touch(e).cat = n; });
@@ -584,7 +593,7 @@ function renameCat(i) {
 }
 function deleteCat(i) {
   const l = S.categories[catArea];
-  if (!confirm(`"${l[i]}" listeden kaldırılsın mı? Eski kalemler silinmez.`)) return;
+  if (!confirm(`"${catLabel(l[i])}" listeden kaldırılsın mı? Eski kalemler silinmez.`)) return;
   l.splice(i, 1); save(); render();
 }
 
@@ -612,7 +621,7 @@ function restoreFrom(file) {
       const keepSync = S.sync;
       [...s.entries, ...(s.installments || [])].forEach(r => { r.s = false; if (r.u == null) r.u = 1; });
       localStorage.setItem(KEY, JSON.stringify({ ...s, sync: keepSync }));
-      S = load(); save(); render(); toast('Yedek geri yüklendi');
+      S = load(); save(); render(); toast('Yedek Geri Yüklendi');
     } catch (e) { alert('Bu dosya geçerli bir yedek değil.'); }
   };
   r.readAsText(file);
@@ -628,12 +637,13 @@ function closeSheet() { $('#sheet').classList.remove('open'); $('#backdrop').cla
 $('#backdrop').onclick = closeSheet;
 
 function catOptions(list, selected) {
-  const opts = list.map(c => `<option ${c === selected ? 'selected' : ''}>${esc(c)}</option>`);
-  if (selected && !list.includes(selected)) opts.unshift(`<option selected>${esc(selected)}</option>`);
-  return opts.join('') + `<option value="__new">＋ Yeni kategori…</option>`;
+  const opts = list.map(c => `<option value="${esc(c)}" ${c === selected ? 'selected' : ''}>${esc(catLabel(c))}</option>`);
+  if (selected && !list.includes(selected)) opts.unshift(`<option value="${esc(selected)}" selected>${esc(catLabel(selected))}</option>`);
+  return opts.join('') + `<option value="__new">＋ Yeni Kategori…</option>`;
 }
 function askNewCat(listKey, select, fallback) {
-  const n = (prompt('Yeni kategori adı') || '').trim();
+  let n = (prompt('Yeni Kategori Adı') || '').trim();
+  n = findCat(S.categories[listKey], n) || n;
   if (n && !S.categories[listKey].includes(n)) { S.categories[listKey].push(n); save(); }
   select.innerHTML = catOptions(S.categories[listKey], n || fallback);
 }
@@ -650,12 +660,12 @@ function openEntry(entry, presetArea) {
     `<button type="button" data-area="${a}" class="${a === area ? 'active' : ''}" style="${a === area ? `background:${AREAS[a].color}` : ''}">${AREAS[a].short}</button>`).join('');
 
   openSheet(`
-    <h2>${isNew ? 'Kalem ekle' : 'Kalemi düzenle'}<button class="link" id="cancel">Vazgeç</button></h2>
+    <h2>${isNew ? 'Kalem Ekle' : 'Kalemi Düzenle'}<button class="link" id="cancel">Vazgeç</button></h2>
     <div class="field"><label>Alan</label><div class="seg" id="areaSeg">${segHtml()}</div></div>
     <div class="field"><label>Tutar (₺)</label>
       <input id="fAmount" class="amount-input" type="text" inputmode="decimal" placeholder="0,00" value="${entry ? nf.format(entry.amount) : ''}"></div>
     <div class="field"><label>Kategori</label><select id="fCat">${catOptions(S.categories[area], entry?.cat)}</select></div>
-    <div class="field"><label>Açıklama (isteğe bağlı)</label><input id="fNote" placeholder="${AREAS[area].hint}" value="${esc(entry?.note || '')}"></div>
+    <div class="field"><label>Açıklama (İsteğe Bağlı)</label><input id="fNote" placeholder="${AREAS[area].hint}" value="${esc(entry?.note || '')}"></div>
     <div class="field"><label>Tarih</label><input id="fDate" type="date" value="${entry?.date || defaultDateFor(UI.period)}"></div>
     <div class="small muted" id="billHint"></div>
     <button class="btn" id="saveBtn">Kaydet</button>
@@ -682,14 +692,14 @@ function openEntry(entry, presetArea) {
 
   $('#saveBtn').onclick = () => {
     const amount = parseAmount($('#fAmount').value);
-    if (!Number.isFinite(amount) || amount === 0) return toast('Tutar gir');
-    if (!cat.value || cat.value === '__new') return toast('Kategori seç');
-    if (!date.value) return toast('Tarih seç');
+    if (!Number.isFinite(amount) || amount === 0) return toast('Tutar Gir');
+    if (!cat.value || cat.value === '__new') return toast('Kategori Seç');
+    if (!date.value) return toast('Tarih Seç');
     const data = { area, date: date.value, cat: cat.value, note: $('#fNote').value.trim(), amount };
     if (isNew) S.entries.push(touch({ id: uid(), ...data })); else touch(Object.assign(entry, data));
     save(); closeSheet();
     const pk = periodOf(data.date);
-    if (pk !== UI.period) toast(`${periodInfo(pk).label} dönemine kaydedildi`); else toast('Kaydedildi');
+    if (pk !== UI.period) toast(`${periodInfo(pk).label} Dönemine Kaydedildi`); else toast('Kaydedildi');
     render();
   };
   if (!isNew) $('#delBtn').onclick = () => {
@@ -702,13 +712,13 @@ function openInstallment(inst) {
   const isNew = !inst;
   const startDefault = `${UI.year}-${pad(UI.year === new Date().getFullYear() ? new Date().getMonth() + 1 : 1)}`;
   openSheet(`
-    <h2>${isNew ? 'Taksitli borç ekle' : 'Borcu düzenle'}<button class="link" id="cancel">Vazgeç</button></h2>
-    <div class="field"><label>Banka / kart</label><select id="iBank">${catOptions(S.categories.debt, inst?.bank)}</select></div>
-    <div class="field"><label>Açıklama</label><input id="iName" placeholder="ör. Klima" value="${esc(inst?.name || '')}"></div>
-    <div class="field"><label>Aylık taksit tutarı (₺)</label>
+    <h2>${isNew ? 'Taksitli Borç Ekle' : 'Borcu Düzenle'}<button class="link" id="cancel">Vazgeç</button></h2>
+    <div class="field"><label>Banka / Kart</label><select id="iBank">${catOptions(S.categories.debt, inst?.bank)}</select></div>
+    <div class="field"><label>Açıklama</label><input id="iName" placeholder="Ör. Klima" value="${esc(inst?.name || '')}"></div>
+    <div class="field"><label>Aylık Taksit Tutarı (₺)</label>
       <input id="iMonthly" class="amount-input" type="text" inputmode="decimal" placeholder="0,00" value="${inst ? nf.format(inst.monthly) : ''}"></div>
-    <div class="field"><label>Taksit sayısı</label><input id="iCount" type="number" inputmode="numeric" min="1" max="60" value="${inst?.count || 1}"></div>
-    <div class="field"><label>İlk taksit ayı</label><input id="iStart" type="month" value="${inst?.start || startDefault}"></div>
+    <div class="field"><label>Taksit Sayısı</label><input id="iCount" type="number" inputmode="numeric" min="1" max="60" value="${inst?.count || 1}"></div>
+    <div class="field"><label>İlk Taksit Ayı</label><input id="iStart" type="month" value="${inst?.start || startDefault}"></div>
     <div class="small muted" id="iTotal"></div>
     <button class="btn" id="saveBtn">Kaydet</button>
     ${isNew ? '' : '<button class="btn danger" id="delBtn">Sil</button>'}
@@ -718,7 +728,7 @@ function openInstallment(inst) {
     const m = parseAmount($('#iMonthly').value), c = Math.round(Number($('#iCount').value));
     const s = $('#iStart').value;
     $('#iTotal').textContent = Number.isFinite(m) && c > 0 && s
-      ? `Toplam ${money(m * c)} · son taksit ${MONTH_NAMES[Number(ymAdd(s, c - 1).slice(5)) - 1]} ${ymAdd(s, c - 1).slice(0, 4)}` : '';
+      ? `Toplam ${money(m * c)} · Son Taksit ${MONTH_NAMES[Number(ymAdd(s, c - 1).slice(5)) - 1]} ${ymAdd(s, c - 1).slice(0, 4)}` : '';
   };
   ['iMonthly', 'iCount', 'iStart'].forEach(id => $('#' + id).oninput = updTotal); updTotal();
   bank.onchange = () => { if (bank.value === '__new') askNewCat('debt', bank, S.categories.debt[0]); };
@@ -726,11 +736,11 @@ function openInstallment(inst) {
   $('#saveBtn').onclick = () => {
     const monthly = parseAmount($('#iMonthly').value), count = Math.round(Number($('#iCount').value));
     const start = $('#iStart').value, name = $('#iName').value.trim();
-    if (!name) return toast('Açıklama gir');
-    if (!Number.isFinite(monthly) || monthly <= 0) return toast('Aylık tutar gir');
-    if (!(count >= 1)) return toast('Taksit sayısı gir');
-    if (!/^\d{4}-\d{2}$/.test(start)) return toast('İlk taksit ayını seç');
-    if (!bank.value || bank.value === '__new') return toast('Banka seç');
+    if (!name) return toast('Açıklama Gir');
+    if (!Number.isFinite(monthly) || monthly <= 0) return toast('Aylık Tutar Gir');
+    if (!(count >= 1)) return toast('Taksit Sayısı Gir');
+    if (!/^\d{4}-\d{2}$/.test(start)) return toast('İlk Taksit Ayını Seç');
+    if (!bank.value || bank.value === '__new') return toast('Banka Seç');
     const data = { bank: bank.value, name, monthly, count, start };
     if (isNew) S.installments.push(touch({ id: uid(), ...data })); else touch(Object.assign(inst, data));
     save(); closeSheet(); render(); toast('Kaydedildi');
@@ -760,10 +770,10 @@ function syncStatusText() {
   if (!syncOn()) return '';
   if (syncing) return 'Eşitleniyor…';
   if (S.sync.error) return 'Hata: ' + S.sync.error;
-  if (!S.sync.last) return 'Henüz eşitlenmedi';
+  if (!S.sync.last) return 'Henüz Eşitlenmedi';
   const d = new Date(S.sync.last);
-  const day = dstr(d) === todayStr() ? 'bugün' : fmtD(dstr(d));
-  return `E-Tablolar ile eşit · ${day} ${pad(d.getHours())}:${pad(d.getMinutes())}` + (hasDirty() ? ' · gönderilmeyi bekleyen var' : '');
+  const day = dstr(d) === todayStr() ? 'Bugün' : fmtD(dstr(d));
+  return `E-Tablolar İle Eşit · ${day} ${pad(d.getHours())}:${pad(d.getMinutes())}` + (hasDirty() ? ' · Gönderilmeyi Bekleyen Var' : '');
 }
 
 const strip = ({ s, ...r }) => r;
@@ -807,7 +817,7 @@ async function sync(manual) {
     });
     let data;
     try { data = await res.json(); } catch (e) { throw new Error('Betik yanıtı okunamadı (adres doğru mu, erişim "Herkes" mi?)'); }
-    if (!data.ok) throw new Error(data.error === 'anahtar' ? 'Anahtar yanlış' : data.error || 'bilinmeyen hata');
+    if (!data.ok) throw new Error(data.error === 'anahtar' ? 'Anahtar Yanlış' : data.error || 'Bilinmeyen Hata');
     if (S.sync !== cfg) return; // bu arada bağlantı kaldırıldı
     const syncedBefore = S.entries.filter(x => x.s).length;
     if (!data.entries.length && syncedBefore > 5) throw new Error('Tablo boş göründü; telefondaki veriler korunuyor');
@@ -819,10 +829,10 @@ async function sync(manual) {
     if (manual) toast('Eşitlendi');
   } catch (err) {
     if (S.sync === cfg) {
-      S.sync.error = err.name === 'TypeError' ? 'Bağlantı kurulamadı (internet?)' : String(err.message || err);
+      S.sync.error = err.name === 'TypeError' ? 'Bağlantı Kurulamadı (İnternet?)' : String(err.message || err);
       persist();
     }
-    if (manual) toast('Eşitleme hatası: ' + (S.sync?.error || err));
+    if (manual) toast('Eşitleme Hatası: ' + (S.sync?.error || err));
   } finally {
     syncing = false;
     const busy = document.activeElement && document.activeElement.closest('#view') && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
@@ -859,11 +869,11 @@ function openPeriodPicker() {
       return `<button class="pick ${cls}" data-key="${key}"><b>${p.label}</b><span>${fmtDY(p.start).replace(/ \d{4}$/, '')}</span></button>`;
     }).join('');
     openSheet(`
-      <h2>Dönem seç<button class="link" id="cancel">Kapat</button></h2>
-      <div class="yearstep"><button class="nav-btn" id="yPrev" aria-label="Önceki yıl">‹</button><b>${y}</b><button class="nav-btn" id="yNext" aria-label="Sonraki yıl">›</button></div>
+      <h2>Dönem Seç<button class="link" id="cancel">Kapat</button></h2>
+      <div class="yearstep"><button class="nav-btn" id="yPrev" aria-label="Önceki Yıl">‹</button><b>${y}</b><button class="nav-btn" id="yNext" aria-label="Sonraki Yıl">›</button></div>
       <div class="pick-grid">${cells}</div>
-      <div class="small muted pick-hint">Her dönem ayın ${S.settings.payday}. günü başlar · nokta: kayıt var</div>
-      ${UI.period !== cur ? '<button class="btn secondary" id="goNow">Bu döneme dön</button>' : ''}`);
+      <div class="small muted pick-hint">Her dönem ayın ${S.settings.payday}. günü başlar · Nokta: Kayıt Var</div>
+      ${UI.period !== cur ? '<button class="btn secondary" id="goNow">Bu Döneme Dön</button>' : ''}`);
     $('#cancel').onclick = closeSheet;
     $('#yPrev').onclick = () => { y--; draw(); };
     $('#yNext').onclick = () => { y++; draw(); };
@@ -878,9 +888,9 @@ function openYearPicker() {
   const cells = dataYears().map(y =>
     `<button class="pick ${y === UI.year ? 'active' : ''} ${y === now ? 'today' : ''}" data-y="${y}"><b>${y}</b></button>`).join('');
   openSheet(`
-    <h2>Yıl seç<button class="link" id="cancel">Kapat</button></h2>
+    <h2>Yıl Seç<button class="link" id="cancel">Kapat</button></h2>
     <div class="pick-grid">${cells}</div>
-    ${UI.year !== now ? '<button class="btn secondary" id="goNow">Bu yıla dön</button>' : ''}`);
+    ${UI.year !== now ? '<button class="btn secondary" id="goNow">Bu Yıla Dön</button>' : ''}`);
   const pick = y => { UI.year = y; UI.openMonths = null; closeSheet(); render(); window.scrollTo(0, 0); };
   $('#cancel').onclick = closeSheet;
   if ($('#goNow')) $('#goNow').onclick = () => pick(now);

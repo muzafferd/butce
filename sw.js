@@ -1,5 +1,5 @@
 // Her dosya değişikliğinde CACHE sürümünü artır.
-const CACHE = 'butce-v6';
+const CACHE = 'butce-v7';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
